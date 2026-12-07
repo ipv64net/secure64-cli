@@ -1,0 +1,116 @@
+# Secure64 CLI: checks on every push to main and every pull request (gofmt, vet, tests, build for all platforms, shell
+# scripts, govulncheck). A version tag (v1.2.3) additionally builds the release: programs secure64_linux_<arch>,
+# Debian packages (packaging/deb), install.sh, SHA256SUMS and - if the secret SECURE64_SIGNING_KEY is set -
+# SHA256SUMS.sig (ed25519, same format as Node64), all attached to the GitHub release of the tag.
+# A tag with "-" (v1.2.3-rc.1) becomes a pre-release; releases/latest/download/... keeps pointing to the last stable one.
+name: ci
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod # the oldest Go version that is promised to work
+          cache: false # standard library only, there is no go.sum
+      - name: gofmt
+        run: |
+          out="$(gofmt -l .)"
+          if [ -n "$out" ]; then
+            echo "gofmt needed:"
+            echo "$out"
+            exit 1
+          fi
+      - run: go vet ./...
+      - run: go test ./...
+      - name: build all platforms
+        run: make dist VERSION=ci
+      - name: shell scripts
+        run: |
+          for f in install.sh packaging/sign.sh packaging/deb/*.sh; do sh -n "$f"; done
+          shellcheck install.sh packaging/sign.sh packaging/deb/*.sh
+
+  # Known vulnerabilities in the code that is really called (standard library of the Go version used for releases).
+  # Only reported in the summary, the job does not fail because of a finding.
+  govulncheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version: stable
+          cache: false
+      - name: govulncheck
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
+          govulncheck ./... | tee govulncheck.txt || true
+          { echo '### govulncheck'; echo '```'; tail -n 60 govulncheck.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+  release:
+    needs: test
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # create the GitHub release and attach the files
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version: stable # released programs get the current standard library (TLS, HTTP)
+          cache: false
+      - name: build
+        run: make dist VERSION="${GITHUB_REF_NAME#v}"
+      # Debian packages: secure64_<version>_<arch>.deb and the same files without version (secure64_<arch>.deb) for
+      # fixed links (releases/latest/download/secure64_amd64.deb). armhf carries the ARMv6 build, see build.sh.
+      - name: build deb
+        run: |
+          V="${GITHUB_REF_NAME#v}"
+          for a in amd64:amd64 arm64:arm64 armhf:armv6 i386:386; do
+            sh packaging/deb/build.sh "$V" "${a%%:*}" "dist/secure64_linux_${a#*:}" dist
+            cp "dist/secure64_${V}_${a%%:*}.deb" "dist/secure64_${a%%:*}.deb"
+          done
+      - name: checksums
+        run: |
+          cp install.sh dist/install.sh
+          cd dist
+          sha256sum secure64_linux_* secure64_*.deb install.sh > SHA256SUMS
+          cat SHA256SUMS
+      # Without the secret the release is published unsigned (no SHA256SUMS.sig).
+      - name: sign
+        env:
+          SECURE64_SIGNING_KEY: ${{ secrets.SECURE64_SIGNING_KEY }}
+        run: |
+          if [ -n "$SECURE64_SIGNING_KEY" ]; then
+            sh packaging/sign.sh dist/SHA256SUMS
+          else
+            echo "no signing key - SHA256SUMS not signed"
+          fi
+      # gh uploads the files to a draft first and publishes it afterwards, so "latest" never points to a release
+      # without files. If the release already exists (created by hand, job repeated), the files are replaced.
+      - name: github release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+          else
+            set -- --verify-tag --generate-notes --title "Secure64 CLI ${GITHUB_REF_NAME#v}"
+            case "$GITHUB_REF_NAME" in *-*) set -- "$@" --prerelease ;; esac
+            gh release create "$GITHUB_REF_NAME" dist/* "$@"
+          fi

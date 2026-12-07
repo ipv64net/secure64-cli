@@ -1,0 +1,14 @@
+/dist/
+/secure64
+/secure64.exe
+*.deb
+*.test
+*.out
+
+# editors, operating system
+.idea/
+.vscode/
+*.swp
+*~
+.DS_Store
+Thumbs.db

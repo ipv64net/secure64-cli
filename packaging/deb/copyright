@@ -1,0 +1,13 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: Secure64 CLI
+Upstream-Contact: ipv64.net <info@ipv64.net>
+Source: https://github.com/ipv64net/secure64-cli
+
+Files: *
+Copyright: 2026 IPv64.net
+License: Apache-2.0
+ Licensed under the Apache License, Version 2.0 (the "License"); you may not
+ use this software except in compliance with the License.
+ .
+ On Debian systems, the complete text of the Apache License, Version 2.0 can
+ be found in /usr/share/common-licenses/Apache-2.0.
