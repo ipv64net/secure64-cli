@@ -23,7 +23,13 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      # The repository uses SHA-256 object names; actions/checkout cannot fetch those yet (actions/checkout#1843).
+      - name: checkout
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          git fetch -q --depth=1 origin "$GITHUB_SHA"
+          git checkout -q FETCH_HEAD
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod # the oldest Go version that is promised to work
@@ -50,7 +56,13 @@ jobs:
   govulncheck:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      # The repository uses SHA-256 object names; actions/checkout cannot fetch those yet (actions/checkout#1843).
+      - name: checkout
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          git fetch -q --depth=1 origin "$GITHUB_SHA"
+          git checkout -q FETCH_HEAD
       - uses: actions/setup-go@v6
         with:
           go-version: stable
@@ -68,7 +80,13 @@ jobs:
     permissions:
       contents: write # create the GitHub release and attach the files
     steps:
-      - uses: actions/checkout@v5
+      # The repository uses SHA-256 object names; actions/checkout cannot fetch those yet (actions/checkout#1843).
+      - name: checkout
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          git fetch -q --depth=1 origin "$GITHUB_SHA"
+          git checkout -q FETCH_HEAD
       - uses: actions/setup-go@v6
         with:
           go-version: stable # released programs get the current standard library (TLS, HTTP)
