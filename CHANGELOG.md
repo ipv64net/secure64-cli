@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.1.0 – 2026-12-07
+
 First version.
 
 - Interactive menu (German and English) and the same functions as commands.
